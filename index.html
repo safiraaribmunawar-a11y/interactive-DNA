@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DNA double helix</title>
+<meta name="description" content="Interactive 3D model of the DNA double helix. Drag to rotate, pinch or scroll to zoom.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#0a1625; --panel:#10233a; --line:#27425f; --text:#eaf2f8; --muted:#9db4c8;
+  --lilac:#cdb9f5; --yellow:#f7e9a6; --mint:#aaf0d1; --teal:#17a89b; --sugar:#a9d6f2; --phos:#3d93b5;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  background:radial-gradient(ellipse at 40% 45%,#18324f 0%,#0a1625 72%);
+  color:var(--text);
+  font-family:'Sora',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  overflow:hidden;
+}
+.app{display:flex;height:100vh;height:100dvh}
+.stage{position:relative;flex:1;min-width:0;min-height:0}
+#view{display:block;width:100%;height:100%;cursor:grab;touch-action:none;outline:none}
+#view:active{cursor:grabbing}
+#view:focus-visible{box-shadow:inset 0 0 0 2px var(--sugar)}
+.intro{position:absolute;top:20px;left:24px;right:24px;pointer-events:none}
+.intro h1{margin:0 0 6px;font-size:1.7rem;font-weight:600;letter-spacing:-.01em}
+.intro p{margin:0;max-width:34ch;font-size:.9rem;line-height:1.5;color:var(--muted)}
+.controls{position:absolute;left:24px;bottom:20px;display:flex;gap:10px;flex-wrap:wrap}
+button{
+  font:inherit;font-size:.85rem;color:var(--text);background:rgba(16,35,58,.85);
+  border:1px solid var(--line);border-radius:999px;padding:9px 16px;cursor:pointer;
+}
+button:hover{border-color:var(--sugar)}
+button:focus-visible{outline:2px solid var(--sugar);outline-offset:2px}
+aside{
+  width:310px;flex:none;padding:24px 22px;overflow-y:auto;
+  background:rgba(16,35,58,.9);border-left:1px solid var(--line);
+}
+aside h2{margin:0 0 14px;font-size:1.05rem;font-weight:600}
+.key{list-style:none;margin:0;padding:0;display:grid;gap:11px}
+.key li{display:flex;align-items:center;gap:12px;font-size:.95rem}
+.sw{flex:none;width:22px;height:22px;border-radius:6px;border:1px solid rgba(255,255,255,.25)}
+.sw.dual{background:linear-gradient(90deg,var(--sugar) 50%,var(--phos) 50%)}
+.rule{margin:16px 0 0;font-size:.85rem;line-height:1.55;color:var(--muted)}
+.selected{margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
+.selected h3{margin:0 0 8px;font-size:.95rem;font-weight:600}
+#info{margin:0;font-size:.88rem;line-height:1.55;color:var(--muted)}
+#info b{color:var(--text);font-weight:600}
+@media (max-width:760px){
+  .app{flex-direction:column}
+  aside{width:auto;max-height:46vh;max-height:46dvh;border-left:0;border-top:1px solid var(--line);padding:16px 18px}
+  .key{grid-template-columns:1fr 1fr;gap:9px 14px}
+  .key li{font-size:.84rem;gap:9px}
+  .sw{width:18px;height:18px}
+  .intro{top:14px;left:16px;right:16px}
+  .intro h1{font-size:1.3rem}
+  .intro p{font-size:.8rem}
+  .controls{left:16px;bottom:12px}
+  button{padding:7px 13px;font-size:.8rem}
+  .selected{margin-top:14px;padding-top:12px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <main class="stage" id="stage">
+    <canvas id="view" tabindex="0" aria-label="Interactive 3D model of a DNA double helix. Use arrow keys to rotate and plus or minus to zoom."></canvas>
+    <div class="intro">
+      <h1>DNA double helix</h1>
+      <p>Drag to rotate. Scroll or pinch to zoom. Tap a rung of the ladder to see its base pair.</p>
+    </div>
+    <div class="controls">
+      <button id="spin" type="button">Pause spinning</button>
+      <button id="reset" type="button">Reset view</button>
+    </div>
+  </main>
+  <aside aria-label="Colour key">
+    <h2>Colour key</h2>
+    <ul class="key">
+      <li><span class="sw" style="background:var(--lilac)"></span><span>Adenine (A)</span></li>
+      <li><span class="sw" style="background:var(--yellow)"></span><span>Thymine (T)</span></li>
+      <li><span class="sw" style="background:var(--mint)"></span><span>Cytosine (C)</span></li>
+      <li><span class="sw" style="background:var(--teal)"></span><span>Guanine (G)</span></li>
+      <li><span class="sw dual"></span><span>Sugar-phosphate backbone</span></li>
+      <li><span class="sw" style="background:#fff"></span><span>Hydrogen bonds</span></li>
+    </ul>
+    <p class="rule">A pairs with T through 2 hydrogen bonds. C pairs with G through 3 hydrogen bonds.</p>
+    <section class="selected" aria-live="polite">
+      <h3>Selected base pair</h3>
+      <p id="info">Nothing selected yet. Tap a rung to inspect it.</p>
+    </section>
+  </aside>
+</div>
+
+<script src="three.min.js"></script>
+<script>
+(function(){
+  var SEQ = "ATGCGTACCGTTAGCATCGGATCA";
+  var COMP = {A:"T",T:"A",G:"C",C:"G"};
+  var NAME = {A:"Adenine",T:"Thymine",C:"Cytosine",G:"Guanine"};
+  var COLOR = {A:0xcdb9f5, T:0xf7e9a6, C:0xaaf0d1, G:0x17a89b};
+  var N = SEQ.length, R = 1, RISE = 0.34, TWIST = Math.PI/5, OFF = 2.4;
+
+  var canvas = document.getElementById("view");
+  var stage = document.getElementById("stage");
+  var renderer = new THREE.WebGLRenderer({canvas:canvas, antialias:true, alpha:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 2));
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+  var DEFAULT_Z = 13.5, camZ = DEFAULT_Z;
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+  var key = new THREE.DirectionalLight(0xffffff, 0.85); key.position.set(5,8,7); scene.add(key);
+  var fill = new THREE.DirectionalLight(0x9fd0ff, 0.4); fill.position.set(-6,-2,4); scene.add(fill);
+  var rim = new THREE.DirectionalLight(0x6fe3d2, 0.5); rim.position.set(0,4,-8); scene.add(rim);
+
+  var tilt = new THREE.Group();
+  var dna = new THREE.Group();
+  tilt.add(dna); scene.add(tilt);
+  var INITIAL_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.15,0,0.32));
+  tilt.quaternion.copy(INITIAL_Q);
+
+  function mat(color){ return new THREE.MeshStandardMaterial({color:color, roughness:0.35, metalness:0.05}); }
+  function pt(i, extra){
+    var a = i*TWIST + extra, y = (i-(N-1)/2)*RISE;
+    return new THREE.Vector3(R*Math.cos(a), y, -R*Math.sin(a));
+  }
+
+  // Sugar-phosphate backbone: two helical tubes
+  [0, OFF].forEach(function(extra){
+    var pts = [];
+    for(var i=-0.75; i<=N-0.25; i+=0.25) pts.push(pt(i, extra));
+    var tube = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length*4, 0.055, 12, false),
+      mat(0xa9d6f2));
+    dna.add(tube);
+  });
+
+  var pickables = [], pairs = [];
+  var sphereGeo = new THREE.SphereGeometry(0.15, 20, 16);
+
+  function plate(start, dir, len, width, color, pair){
+    var m = new THREE.Mesh(new THREE.BoxGeometry(width, 0.12, len), mat(color));
+    var t = new THREE.Vector3(dir.z, 0, -dir.x).normalize();
+    var basis = new THREE.Matrix4().makeBasis(t, new THREE.Vector3(0,1,0), dir.clone().normalize());
+    m.quaternion.setFromRotationMatrix(basis);
+    m.position.copy(start).addScaledVector(dir.clone().normalize(), len/2);
+    m.userData = {pair:pair, rest:0};
+    return m;
+  }
+
+  for(var i=0; i<N; i++){
+    var s1 = SEQ[i], s2 = COMP[s1];
+    var p1 = pt(i,0), p2 = pt(i,OFF);
+    var d = p2.clone().sub(p1), span = d.length(), dn = d.clone().normalize();
+    var pur = function(b){ return b==="A" || b==="G"; };
+    var f1 = pur(s1) ? 0.52 : 0.32, f2 = pur(s2) ? 0.52 : 0.32;
+    var group = [];
+
+    var base1 = plate(p1, dn, span*f1, pur(s1)?0.34:0.26, COLOR[s1], i);
+    var base2 = plate(p2, dn.clone().negate(), span*f2, pur(s2)?0.34:0.26, COLOR[s2], i);
+    group.push(base1, base2);
+
+    [p1, p2].forEach(function(p){
+      var s = new THREE.Mesh(sphereGeo, mat(0x3d93b5));
+      s.position.copy(p); s.userData = {pair:i, rest:0};
+      group.push(s);
+    });
+
+    // hydrogen bonds across the gap
+    var n = (s1==="A"||s1==="T") ? 2 : 3;
+    var offs = n===2 ? [-0.07, 0.07] : [-0.1, 0, 0.1];
+    var t = new THREE.Vector3(dn.z, 0, -dn.x).normalize();
+    var gs = p1.clone().addScaledVector(dn, span*f1 - 0.01);
+    var ge = p2.clone().addScaledVector(dn, -span*f2 + 0.01);
+    var gapLen = gs.distanceTo(ge);
+    offs.forEach(function(o){
+      var hb = new THREE.Mesh(new THREE.CylinderGeometry(0.022,0.022,gapLen,10),
+        new THREE.MeshStandardMaterial({color:0xffffff, roughness:0.3, emissive:0xffffff, emissiveIntensity:0.25}));
+      hb.position.copy(gs).add(ge).multiplyScalar(0.5).addScaledVector(t, o);
+      hb.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dn);
+      hb.userData = {pair:i, rest:0.25};
+      group.push(hb);
+    });
+
+    group.forEach(function(m){ dna.add(m); pickables.push(m); });
+    pairs.push({meshes:group, s1:s1, s2:s2, bonds:n});
+  }
+
+  // Selection
+  var selected = -1, infoEl = document.getElementById("info");
+  function paint(i, on){
+    pairs[i].meshes.forEach(function(m){
+      var mt = m.material;
+      if(on){ mt.emissive.copy(mt.color); mt.emissiveIntensity = 0.55; }
+      else if(m.userData.rest){ mt.emissive.setHex(0xffffff); mt.emissiveIntensity = m.userData.rest; }
+      else { mt.emissive.setHex(0x000000); mt.emissiveIntensity = 0; }
+    });
+  }
+  function select(i){
+    if(selected>=0) paint(selected,false);
+    selected = i;
+    if(i<0){ infoEl.innerHTML = "Nothing selected yet. Tap a rung to inspect it."; return; }
+    paint(i,true);
+    var p = pairs[i], big = (p.s1==="A"||p.s1==="G") ? p.s1 : p.s2, small = big===p.s1 ? p.s2 : p.s1;
+    infoEl.innerHTML = "Pair " + (i+1) + " of " + N + ": <b>" + NAME[p.s1] + " (" + p.s1 + ")</b> bonds with <b>" +
+      NAME[p.s2] + " (" + p.s2 + ")</b> through " + p.bonds + " hydrogen bonds. " + NAME[big] +
+      " has two rings and " + NAME[small] + " has one, so every rung spans the same width.";
+  }
+
+  // Controls: drag, inertia, pinch, wheel, keys
+  var ptrs = new Map(), vx = 0, vy = 0, dragging = false, moved = 0, pinched = false, lastDist = 0, start = null;
+  var auto = !(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  var spinBtn = document.getElementById("spin");
+  function syncSpin(){ spinBtn.textContent = auto ? "Pause spinning" : "Start spinning"; }
+  syncSpin();
+
+  function rotate(dx, dy){
+    var q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), dx*0.008);
+    q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0), dy*0.008));
+    tilt.quaternion.premultiply(q);
+  }
+  function clampZoom(){ camZ = Math.max(4.5, Math.min(22, camZ)); }
+
+  canvas.addEventListener("pointerdown", function(e){
+    canvas.setPointerCapture(e.pointerId);
+    ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if(ptrs.size===1){ moved = 0; pinched = false; dragging = true; start = {x:e.clientX, y:e.clientY}; vx = vy = 0; }
+    if(ptrs.size===2){ pinched = true; var a = Array.from(ptrs.values()); lastDist = Math.hypot(a[0].x-a[1].x, a[0].y-a[1].y); }
+  });
+  canvas.addEventListener("pointermove", function(e){
+    var p = ptrs.get(e.pointerId); if(!p) return;
+    var dx = e.clientX-p.x, dy = e.clientY-p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if(ptrs.size===1){ moved += Math.abs(dx)+Math.abs(dy); rotate(dx,dy); vx = dx; vy = dy; }
+    else if(ptrs.size===2){
+      var a = Array.from(ptrs.values()), dist = Math.hypot(a[0].x-a[1].x, a[0].y-a[1].y);
+      if(lastDist){ camZ *= lastDist/dist; clampZoom(); }
+      lastDist = dist;
+    }
+  });
+  function end(e){
+    var wasOne = ptrs.size===1;
+    ptrs.delete(e.pointerId);
+    if(ptrs.size<2) lastDist = 0;
+    if(ptrs.size===0){
+      dragging = false;
+      if(e.type==="pointerup" && wasOne && !pinched && moved<6) pick(e.clientX, e.clientY);
+    }
+  }
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", end);
+  canvas.addEventListener("wheel", function(e){ e.preventDefault(); camZ *= Math.exp(e.deltaY*0.001); clampZoom(); }, {passive:false});
+  canvas.addEventListener("keydown", function(e){
+    var k = e.key, step = 14, handled = true;
+    if(k==="ArrowLeft") rotate(-step,0); else if(k==="ArrowRight") rotate(step,0);
+    else if(k==="ArrowUp") rotate(0,-step); else if(k==="ArrowDown") rotate(0,step);
+    else if(k==="+"||k==="=") { camZ *= 0.9; clampZoom(); }
+    else if(k==="-"||k==="_") { camZ *= 1.1; clampZoom(); }
+    else handled = false;
+    if(handled) e.preventDefault();
+  });
+
+  var ray = new THREE.Raycaster();
+  function pick(cx, cy){
+    var r = canvas.getBoundingClientRect();
+    var ndc = new THREE.Vector2(((cx-r.left)/r.width)*2-1, -((cy-r.top)/r.height)*2+1);
+    ray.setFromCamera(ndc, camera);
+    var hit = ray.intersectObjects(pickables, false)[0];
+    select(hit ? hit.object.userData.pair : -1);
+  }
+
+  spinBtn.addEventListener("click", function(){ auto = !auto; syncSpin(); });
+  document.getElementById("reset").addEventListener("click", function(){
+    tilt.quaternion.copy(INITIAL_Q); dna.rotation.y = 0; camZ = DEFAULT_Z; vx = vy = 0;
+  });
+
+  function resize(){
+    var w = stage.clientWidth, h = stage.clientHeight;
+    if(!w || !h) return;
+    renderer.setSize(w, h, false);
+    camera.aspect = w/h; camera.updateProjectionMatrix();
+  }
+  if(window.ResizeObserver) new ResizeObserver(resize).observe(stage);
+  window.addEventListener("resize", resize);
+  resize();
+
+  var last = performance.now();
+  function frame(now){
+    var dt = Math.min((now-last)/1000, 0.05); last = now;
+    if(!dragging && (Math.abs(vx)>0.02 || Math.abs(vy)>0.02)){
+      rotate(vx,vy);
+      var k = Math.pow(0.92, dt*60); vx *= k; vy *= k;
+    }
+    if(auto && !dragging) dna.rotation.y += dt*0.4;
+    camera.position.set(0,0,camZ);
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

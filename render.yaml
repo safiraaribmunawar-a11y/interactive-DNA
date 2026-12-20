@@ -1,0 +1,5 @@
+services:
+  - type: web
+    name: dna-double-helix
+    runtime: static
+    staticPublishPath: .
